@@ -55,7 +55,7 @@ import { supabase } from '../services/supabase-bridge';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid } from 'recharts';
 
 import { neighborhoodCity } from '../lib/neighborhood';
-import { billingYearOf, isOverdue, inaktiveMitglieder, zaehltInStatistik } from '../lib/memberQuality';
+import { billingYearOf, isOverdue, inaktiveMitglieder, zaehltInStatistik, erhalten } from '../lib/memberQuality';
 import { onImageError } from '../lib/imageFallback';
 import AenderungenVerwaltung from './AenderungenVerwaltung';
 import VorstandCockpit from './VorstandCockpit';
@@ -153,7 +153,8 @@ const BoardDashboard: React.FC<BoardDashboardProps> = ({ user }) => {
       const open = yearPayments.filter(p => p.status !== 'PAID' && p.status !== 'CANCELLED');
       const ueberfaellig = open.filter(p => isOverdue(p));
       
-      const totalRevenue = paid.reduce((acc, p) => acc + p.amount, 0);
+      // Was kam, nicht was verrechnet war -- Teilzahlungen eingeschlossen.
+      const totalRevenue = yearPayments.reduce((acc, p) => acc + erhalten(p), 0);
       // Der offene Rest, nicht der Rechnungsbetrag: nach einer
       // Teilzahlung ist nur noch die Differenz offen.
       const openRevenue = open.reduce((acc, p) => acc + Math.max(0, p.amount - Number((p as any).bezahlt || 0)), 0);

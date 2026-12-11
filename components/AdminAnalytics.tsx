@@ -1,6 +1,6 @@
 
 import React, { useEffect, useRef, useMemo } from 'react';
-import { billingYearOf, paidDateOf, isOverdue, inaktiveMitglieder, zaehltInStatistik } from '../lib/memberQuality';
+import { billingYearOf, paidDateOf, isOverdue, inaktiveMitglieder, zaehltInStatistik, erhalten } from '../lib/memberQuality';
 import * as d3 from 'd3';
 import { Payment, UserProfile, Neighborhood } from '../types';
 import { CheckCircle2, Clock, AlertCircle, TrendingUp, MapPin, DollarSign } from 'lucide-react';
@@ -37,7 +37,7 @@ const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ payments = [], users = 
     // OVERDUE, waehrend 242 offen und faellig sind. Siehe isOverdue.
     const overdue = filteredPayments.filter(p => isOverdue(p));
 
-    const totalPaid = paid.reduce((acc, p) => acc + p.amount, 0);
+    const totalPaid = filteredPayments.reduce((acc, p) => acc + erhalten(p), 0);
     // Offen ist der Rest nach Teilzahlungen, nicht der Rechnungsbetrag.
     const rest = (p: any) => Math.max(0, p.amount - Number(p.bezahlt || 0));
     const totalPending = pending.reduce((acc, p) => acc + rest(p), 0);
@@ -67,7 +67,7 @@ const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ payments = [], users = 
       const nMembers = aktiveUsers.filter(u => u.neighborhoodId === n.id);
       const memberIds = nMembers.map(u => u.id);
       const nPayments = filteredPayments.filter(p => memberIds.includes(p.userId));
-      const paidAmount = nPayments.filter(p => p.status === 'PAID').reduce((acc, p) => acc + p.amount, 0);
+      const paidAmount = nPayments.reduce((acc, p) => acc + erhalten(p), 0);
       const totalInvoiced = nPayments.reduce((acc, p) => acc + p.amount, 0);
       const health = totalInvoiced > 0 ? (paidAmount / totalInvoiced) * 100 : 0;
 

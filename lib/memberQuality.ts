@@ -148,6 +148,28 @@ export const isOverdue = (p: any, stichtag: Date = new Date()): boolean => {
   return !isNaN(faellig.getTime()) && faellig < stichtag;
 };
 
+// Was auf eine Rechnung tatsaechlich eingegangen ist, gedeckelt auf den
+// Rechnungsbetrag.
+//
+// Die Kacheln summierten bisher den Rechnungsbetrag aller PAID-Rechnungen.
+// Das stimmt nur, solange jede Rechnung genau bezahlt wird: eine
+// Teilzahlung zaehlte gar nicht, eine teilbezahlte Rechnung mit erlassenem
+// Rest dagegen voll. Gedeckelt, weil ein Mehrbetrag Spende oder Guthaben
+// wird und kein Beitrag ist. Ohne "bezahlt" (Altbestand vor den
+// Zahlungseingaengen) gilt eine PAID-Rechnung als voll bezahlt.
+export const erhalten = (p: { amount?: number | null; bezahlt?: number | null; status?: string } | null | undefined): number => {
+  if (!p) return 0;
+  const soll = Number(p.amount || 0);
+  const ist = Number(p.bezahlt || 0);
+  if (ist > 0) return Math.min(ist, soll);
+  return p.status === 'PAID' ? soll : 0;
+};
+
+// Der erlassene Teil einer Rechnung: was der Verein ausdruecklich nicht
+// mehr verlangt. Null fuer alles, was nicht erlassen ist.
+export const erlassen = (p: { amount?: number | null; bezahlt?: number | null; status?: string; differenzArt?: string | null } | null | undefined): number =>
+  p?.differenzArt === 'ERLASS' ? Math.max(0, Number(p.amount || 0) - erhalten(p)) : 0;
+
 // Zaehlt eine Rechnung in "wer hat bezahlt, wer nicht"?
 //
 // Nicht, wenn das Mitglied inaktiv gesetzt ist. Die Nachbarschaftsquoten

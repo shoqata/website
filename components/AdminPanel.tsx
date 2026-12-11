@@ -63,7 +63,7 @@ import CountrySelect from './ui/CountrySelect';
 import AdminPasswordReset from './AdminPasswordReset';
 import { rechnungErfassen } from '../lib/erfassen';
 import { neighborhoodsLedBy } from '../lib/stewardship';
-import { billingYearOf } from '../lib/memberQuality';
+import { billingYearOf, erhalten } from '../lib/memberQuality';
 import { missingFieldKeys, qualityScore, feeStateFor, hasDeliveryConflict } from '../lib/memberQuality';
 import { isPlaceholderEmail, hasUsableEmail, emailMissingForDelivery, deliveryNeedsEmail } from '../lib/memberEmail';
 import AdminTreffen from './AdminTreffen';
@@ -1207,7 +1207,7 @@ const AdminPanel: React.FC = () => {
                                           </div>
                                           <div className="text-right">
                                               <p className="font-mono font-bold text-sm">{p.amount.toFixed(2)} {p.currency}</p>
-                                              <span className={`text-[9px] font-bold uppercase ${p.status === 'PAID' ? 'text-emerald-500' : 'text-amber-500'}`}>{p.status}</span>
+                                              <span className={`text-[9px] font-bold uppercase ${p.status === 'PAID' ? 'text-emerald-500' : p.status === 'CANCELLED' ? 'text-stone-400' : 'text-amber-500'}`}>{p.differenzArt === 'ERLASS' ? (p.status === 'PAID' ? t('erlass.rest') : t('erlass.ganz')) : p.status}</span>
                                           </div>
                                       </div>
                                   ))}
@@ -1465,7 +1465,7 @@ const AdminNeighborhoodDetail = ({ neighborhoodId, neighborhoods, users, payment
 
         const paidCount = neighborhoodPayments.filter((p: any) => p.status === 'PAID').length;
         const pendingCount = neighborhoodPayments.filter((p: any) => p.status !== 'PAID').length;
-        const totalAmount = neighborhoodPayments.filter((p: any) => p.status === 'PAID').reduce((sum: number, p: any) => sum + p.amount, 0);
+        const totalAmount = neighborhoodPayments.reduce((sum: number, p: any) => sum + erhalten(p), 0);
 
         const chartData = [
             { name: t('admin.nb.fee.PAID'), value: paidCount, color: '#10b981' },

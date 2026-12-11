@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, XAxis } from 'recharts';
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { collection, onSnapshot, db } from '../services/supabase-bridge';
-import { billingYearOf } from '../lib/memberQuality';
+import { billingYearOf, erhalten, erlassen } from '../lib/memberQuality';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, ChartLegend, ChartLegendContent } from './ui/Chart';
 import { UserProfile, Payment, Neighborhood } from '../types';
 import { useTranslation } from '../context/LanguageContext';
@@ -65,7 +65,8 @@ const AdminJahresvergleich: React.FC<Props> = ({ users, payments, neighborhoods 
 
   const beitraege = useMemo(
     () => payments.filter(p => p.type === 'FEE' && p.userId && p.userId !== 'EXTERNAL'
-                            && GESTELLT.has(p.status)),
+                            // Ganz erlassen heisst CANCELLED -- gestellt war sie trotzdem.
+                            && (GESTELLT.has(p.status) || p.differenzArt === 'ERLASS')),
     [payments]);
 
   const jahre: Jahr[] = useMemo(() => {
@@ -84,9 +85,10 @@ const AdminJahresvergleich: React.FC<Props> = ({ users, payments, neighborhoods 
         // Ungerundet: sonst rechnet der Vorjahrespfeil mit Rundungsresten.
         quote: mitglieder ? (bezahlt / mitglieder) * 100 : null,
         gestellt: summe(() => true),
-        eingegangen: summe(p => p.status === 'PAID'),
-        offen: summe(p => OFFEN.has(p.status)),
-        abgeschrieben: summe(p => p.status === 'WRITTEN_OFF'),
+        eingegangen: eigene.reduce((s, p) => s + erhalten(p), 0),
+        // Der offene Rest: nach einer Teilzahlung nicht mehr der ganze Betrag.
+        offen: eigene.filter(p => OFFEN.has(p.status)).reduce((s, p) => s + Number(p.amount || 0) - erhalten(p), 0),
+        abgeschrieben: summe(p => p.status === 'WRITTEN_OFF') + eigene.reduce((s, p) => s + erlassen(p), 0),
         eintritte: users.filter(u => u.joinedAt && new Date(u.joinedAt).getFullYear() === jahr).length,
         spenden: bezahlteSpenden.reduce((s, x) => s + Number(x.betrag || 0), 0),
         spendenAnzahl: bezahlteSpenden.length,

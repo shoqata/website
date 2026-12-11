@@ -34,7 +34,7 @@ type Props = {
 
 const ZahlungBuchenDialog: React.FC<Props> = ({ zahlung: buchung, name, onClose, onGebucht }) => {
   const { t } = useTranslation();
-  const { showAlert, showToast } = useFeedback();
+  const { showAlert, showConfirm, showToast } = useFeedback();
 
   // Vorbelegt mit dem offenen Rest. Bei einer Rechnung ohne Eingaenge ist
   // das genau der Rechnungsbetrag -- der haeufige Fall bleibt also ein
@@ -84,6 +84,45 @@ const ZahlungBuchenDialog: React.FC<Props> = ({ zahlung: buchung, name, onClose,
                       catch (e: any) { showAlert({ type: 'error', message: e?.message || '?' }); }
                   } });
           }
+      } catch (e: any) {
+          showAlert({ type: 'error', message: e?.message || '?' });
+      } finally {
+          setBuchLaeuft(false);
+      }
+  };
+
+  // Den offenen Rest erlassen: der Verein verlangt ihn nicht mehr. Die
+  // Datenbank bucht die Forderung zurueck und schliesst die Rechnung
+  // (bezahlt, wenn etwas kam, sonst ausgebucht) -- sie faellt damit aus
+  // "offen", "ueberfaellig" und dem Mahnwesen. Umkehrbar, wie jede
+  // Buchung hier.
+  const restErlassen = async () => {
+      const rest = offenerRest(buchung);
+      if (rest <= 0) return;
+      const waehrung = buchung.currency || 'CHF';
+      const teil = Number((buchung as any).bezahlt ?? 0) > 0;
+      const ok = await showConfirm({
+          title: 'Restbetrag erlassen?',
+          message: `${name || '-'}: ${waehrung} ${rest.toFixed(2)} werden nicht mehr verlangt.\n\n`
+              + (teil ? 'Die Rechnung gilt danach als bezahlt — mit dem Betrag, der wirklich kam.'
+                      : 'Die Rechnung wird ausgebucht, es kam nichts.')
+              + ' Sie wird nicht mehr gemahnt und zählt nicht mehr als offen.',
+          confirmText: 'Erlassen',
+          type: 'danger',
+      });
+      if (!ok) return;
+      setBuchLaeuft(true);
+      try {
+          await zahlungDifferenzSetzen(buchung.id, 'ERLASS');
+          onGebucht?.(buchung.id, true);
+          onClose();
+          showToast({ message: `${name}: ${waehrung} ${rest.toFixed(2)} erlassen`,
+              undoLabel: t('erfolg.rueckgaengig'),
+              undo: async () => {
+                  try { await zahlungDifferenzSetzen(buchung.id, 'OFFEN');
+                        showToast({ message: `${name}: Erlass zurückgenommen, die Rechnung ist wieder offen` }); }
+                  catch (e: any) { showAlert({ type: 'error', message: e?.message || '?' }); }
+              } });
       } catch (e: any) {
           showAlert({ type: 'error', message: e?.message || '?' });
       } finally {
@@ -223,6 +262,15 @@ const ZahlungBuchenDialog: React.FC<Props> = ({ zahlung: buchung, name, onClose,
               <option value="PAYPAL">PayPal</option>
             </select>
           </div>
+
+          {/* Fuer den, der nicht mehr zahlen wird: ausgetreten, verstorben,
+              in Not. Bewusst klein -- der haeufige Fall ist das Buchen. */}
+          {offenerRest(buchung) > 0 && (
+            <button onClick={restErlassen} disabled={buchLaeuft}
+              className="w-full text-center text-[11px] font-bold text-stone-400 hover:text-red-600 transition-colors disabled:opacity-50">
+              Wird nicht mehr bezahlt? {buchung.currency || 'CHF'} {offenerRest(buchung).toFixed(2)} erlassen
+            </button>
+          )}
         </div>
 
         <div className="p-6 border-t border-stone-100 bg-stone-50 flex gap-3">
