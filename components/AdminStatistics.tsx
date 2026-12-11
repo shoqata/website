@@ -1,6 +1,6 @@
 
 import React, { useMemo, useState } from 'react';
-import { billingYearOf, paidDateOf } from '../lib/memberQuality';
+import { billingYearOf, paidDateOf, inaktiveMitglieder, zaehltInStatistik } from '../lib/memberQuality';
 import { 
   Bar, 
   BarChart, 
@@ -37,11 +37,15 @@ const AdminStatistics: React.FC<AdminStatisticsProps> = ({ users, payments, neig
 
   // Filter payments by year first if provided
   const yearPayments = useMemo(() => {
-      if (!selectedYear) return payments;
+      // Rechnungen inaktiver Mitglieder zaehlen nicht mit -- siehe
+      // zaehltInStatistik.
+      const inaktiv = inaktiveMitglieder(users);
+      const mit = payments.filter(p => zaehltInStatistik(p, inaktiv));
+      if (!selectedYear) return mit;
       // Nach dem Beitragsjahr, nicht nach dem Entstehungszeitpunkt -- sonst
     // zaehlt eine im Januar gestellte Vorjahresrechnung ins falsche Jahr.
-    return payments.filter(p => billingYearOf(p) === selectedYear);
-  }, [payments, selectedYear]);
+    return mit.filter(p => billingYearOf(p) === selectedYear);
+  }, [payments, users, selectedYear]);
 
   // --- 1. Neighborhood Comparison Data ---
   // Entfernte Mitglieder bleiben aussen vor. Sie zaehlten sonst im Nenner der

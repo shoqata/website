@@ -1,6 +1,6 @@
 
 import React, { useEffect, useRef, useMemo } from 'react';
-import { billingYearOf, paidDateOf, isOverdue } from '../lib/memberQuality';
+import { billingYearOf, paidDateOf, isOverdue, inaktiveMitglieder, zaehltInStatistik } from '../lib/memberQuality';
 import * as d3 from 'd3';
 import { Payment, UserProfile, Neighborhood } from '../types';
 import { CheckCircle2, Clock, AlertCircle, TrendingUp, MapPin, DollarSign } from 'lucide-react';
@@ -19,11 +19,15 @@ const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ payments = [], users = 
 
   // Filter payments by selected year
   const filteredPayments = useMemo(() => {
-      if (!selectedYear) return payments;
+      // Rechnungen inaktiver Mitglieder zaehlen nicht mit -- siehe
+      // zaehltInStatistik.
+      const inaktiv = inaktiveMitglieder(users);
+      const mit = payments.filter(p => zaehltInStatistik(p, inaktiv));
+      if (!selectedYear) return mit;
       // Nach dem Beitragsjahr, nicht nach dem Entstehungszeitpunkt -- sonst
     // zaehlt eine im Januar gestellte Vorjahresrechnung ins falsche Jahr.
-    return payments.filter(p => billingYearOf(p) === selectedYear);
-  }, [payments, selectedYear]);
+    return mit.filter(p => billingYearOf(p) === selectedYear);
+  }, [payments, users, selectedYear]);
 
   // Calculate Financial Stats
   const stats = useMemo(() => {
@@ -34,8 +38,10 @@ const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ payments = [], users = 
     const overdue = filteredPayments.filter(p => isOverdue(p));
 
     const totalPaid = paid.reduce((acc, p) => acc + p.amount, 0);
-    const totalPending = pending.reduce((acc, p) => acc + p.amount, 0);
-    const totalOverdue = overdue.reduce((acc, p) => acc + p.amount, 0);
+    // Offen ist der Rest nach Teilzahlungen, nicht der Rechnungsbetrag.
+    const rest = (p: any) => Math.max(0, p.amount - Number(p.bezahlt || 0));
+    const totalPending = pending.reduce((acc, p) => acc + rest(p), 0);
+    const totalOverdue = overdue.reduce((acc, p) => acc + rest(p), 0);
 
     return {
       paidCount: paid.length,

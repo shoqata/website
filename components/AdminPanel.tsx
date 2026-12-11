@@ -1115,6 +1115,13 @@ const AdminPanel: React.FC = () => {
                                       <button onClick={async () => { const id = await showPrompt({ title: t('admin.members.family_id'), message: t('admin.members.family_id_prompt') }); if(id) setSelectedUser({...selectedUser, familyId: id}); }} className="px-4 py-2 bg-white/10 hover:bg-white/20 rounded-lg text-[10px] font-bold uppercase transition-colors">{t('common.edit')}</button>
                                   </div>}
 
+                                  {/* Inaktive bekommen keine Rechnung mehr. Statt eines Formulars,
+                                      das die Datenbank ohnehin abweist, steht hier, warum. */}
+                                  {selectedUser.membershipStatus === 'INACTIVE' ? (
+                                  <div className="bg-stone-50 p-6 rounded-2xl border border-stone-200 text-sm text-stone-500 leading-relaxed">
+                                      {t('inaktiv.keine_rechnung')}
+                                  </div>
+                                  ) : (
                                   <div className="bg-white p-6 rounded-2xl border border-stone-200 shadow-sm">
                                       <h4 className="text-xs font-bold text-stone-400 uppercase tracking-widest mb-4 flex items-center gap-2"><FileText size={14}/> {t('admin.invoice.new')}</h4>
                                       <div className="space-y-4">
@@ -1181,6 +1188,7 @@ const AdminPanel: React.FC = () => {
                                           </button>
                                       </div>
                                   </div>
+                                  )}
                               </div>
                           )}
 

@@ -42,7 +42,7 @@ import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, doc, u
 import { Payment, UserProfile, GlobalPaymentSettings, Account, JournalEntry } from '../types';
 import { useFeedback } from '../context/FeedbackContext';
 import { motion, AnimatePresence } from 'framer-motion';
-import { billingYearOf, isOverdue } from '../lib/memberQuality';
+import { billingYearOf, isOverdue, inaktiveMitglieder, zaehltInStatistik } from '../lib/memberQuality';
 import { useTranslation } from '../context/LanguageContext';
 import MemberPicker from './ui/MemberPicker';
 import { hasUsableEmail } from '../lib/memberEmail';
@@ -63,6 +63,7 @@ import { textwerkLaden, sprachenFuer, textFuer, alsHtml, type Textwerk } from '.
 import { QRCodeSVG } from 'qrcode.react';
 import AdminRechnungsdesigner from './AdminRechnungsdesigner';
 import PostGuthabenDialog from './PostGuthabenDialog';
+import ZahlungBuchenDialog from './ZahlungBuchenDialog';
 import RechnungsAssistent from './RechnungsAssistent';
 import Rechnungsblatt from './Rechnungsblatt';
 import Bankabgleich from './Bankabgleich';
@@ -299,6 +300,15 @@ const AdminFinance: React.FC<AdminFinanceProps> = ({ viewMode, selectedYear, jah
         () => payments.filter(p => billingYearOf(p) === selectedYear),
         [payments, selectedYear]
     );
+    // Fuer die Kacheln und das Mahnwesen ohne inaktive Mitglieder -- siehe
+    // zaehltInStatistik. Die Liste selbst zeigt weiter alle Rechnungen:
+    // auch die eines Ausgetretenen muss man noch finden, buchen oder
+    // ausbuchen koennen.
+    const inaktiv = useMemo(() => inaktiveMitglieder(users), [users]);
+    const statJahr = useMemo(
+        () => yearPayments.filter(p => zaehltInStatistik(p, inaktiv)),
+        [yearPayments, inaktiv]
+    );
     
     // Wer eine Rechnung sucht, sucht in aller Regel nach der Person -- nicht
     // nach einer Rechnungsnummer, die er nicht auswendig kennt. Verglichen
@@ -422,8 +432,9 @@ const AdminFinance: React.FC<AdminFinanceProps> = ({ viewMode, selectedYear, jah
         // Dieselbe Regel wie im Armaturenbrett und in der Statistik --
         // vorher stand sie hier als eigene Fassung und die beiden Ansichten
         // zeigten Verschiedenes.
-        return payments.filter(p => isOverdue(p));
-    }, [payments]);
+        // Kein Mahnen an inaktive Mitglieder.
+        return payments.filter(p => isOverdue(p) && zaehltInStatistik(p, inaktiv));
+    }, [payments, inaktiv]);
 
     // Was im gewaehlten Jahr tatsaechlich gebucht wurde, je Konto.
     //
@@ -803,6 +814,7 @@ const AdminFinance: React.FC<AdminFinanceProps> = ({ viewMode, selectedYear, jah
         if (invoiceMode === 'SINGLE' && (!newInvoice.amount || !newInvoice.description)) { showAlert({ type: 'error', message: t('admin.finance.fill_amount_desc') }); return; }
         if (invoiceMode === 'SINGLE') {
             if (recipientMode === 'MEMBER' && !newInvoice.userId) { showAlert({ type: 'error', message: t('admin.finance.select_member') }); return; }
+            if (recipientMode === 'MEMBER' && inaktiv.has(newInvoice.userId)) { showAlert({ type: 'error', message: t('inaktiv.keine_rechnung') }); return; }
             if (recipientMode === 'EXTERNAL' && !customRecipient.name) { showAlert({ type: 'error', message: t('admin.finance.enter_recipient') }); return; }
         } else if (invoiceMode === 'MULTI' && selectedInvoiceUserIds.size === 0) { showAlert({ type: 'error', message: t('admin.finance.select_one_member') }); return; }
 
@@ -852,8 +864,12 @@ const AdminFinance: React.FC<AdminFinanceProps> = ({ viewMode, selectedYear, jah
                         .filter(p => p.type === 'FEE' && p.billingYear === selectedYear && p.userId)
                         .map(p => p.userId as string)
                 );
+                // Inaktive fallen heraus, auch wenn sie ausgewaehlt wurden: der
+                // Filter "Inaktiv" in der Auswahlliste liess das bisher zu.
+                const gewaehlt = invoiceMode === 'MULTI' ? Array.from(selectedInvoiceUserIds) : [];
+                const inaktivGewaehlt = gewaehlt.filter(id => inaktiv.has(id)).length;
                 const candidateIds = invoiceMode === 'MULTI'
-                    ? Array.from(selectedInvoiceUserIds)
+                    ? gewaehlt.filter(id => !inaktiv.has(id))
                     : users.filter(u => u.membershipStatus === 'ACTIVE').map(u => u.id);
                 const targetUserIds = candidateIds.filter(id => !alreadyInvoiced.has(id));
                 const skippedCount = candidateIds.length - targetUserIds.length;
@@ -861,6 +877,10 @@ const AdminFinance: React.FC<AdminFinanceProps> = ({ viewMode, selectedYear, jah
                 const waehrungOffen: string[] = [];
 
                 if (targetUserIds.length === 0) {
+                    if (candidateIds.length === 0 && inaktivGewaehlt > 0) {
+                        showAlert({ type: 'error', message: t('inaktiv.auswahl_nur_inaktive', { count: inaktivGewaehlt }) });
+                        return;
+                    }
                     showAlert({ type: 'error', message: t('admin.finance.all_invoiced', { count: candidateIds.length, year: selectedYear }) });
                     return;
                 }
@@ -885,6 +905,9 @@ const AdminFinance: React.FC<AdminFinanceProps> = ({ viewMode, selectedYear, jah
                 createdSummary = skippedCount > 0
                     ? t('admin.finance.bulk_created_skipped', { count: targetUserIds.length, skipped: skippedCount, year: selectedYear })
                     : t('admin.finance.bulk_created', { count: targetUserIds.length });
+                if (inaktivGewaehlt > 0) {
+                    createdSummary += ' ' + t('inaktiv.auswahl_uebersprungen', { count: inaktivGewaehlt });
+                }
                 if (downgradedCount > 0) {
                     createdSummary += ' ' + t('admin.finance.downgraded', { count: downgradedCount });
                 }
@@ -899,7 +922,10 @@ const AdminFinance: React.FC<AdminFinanceProps> = ({ viewMode, selectedYear, jah
             setCustomRecipient({ name: '', email: '', street: '', zip: '', city: '', country: 'Schweiz' });
             setSelectedInvoiceUserIds(new Set());
             showAlert({ type: 'success', message: createdSummary });
-        } catch (error) { showAlert({ type: 'error', message: t('admin.finance.invoice_failed') }); }
+        } catch (error: any) {
+            console.error('[AdminFinance] Rechnung erstellen fehlgeschlagen:', error);
+            showAlert({ type: 'error', message: `${t('admin.finance.invoice_failed')} ${error?.message || ''}`.trim() });
+        }
     };
 
     const handleDelete = async (id: string) => { if (await showConfirm({ title: t('admin.finance.delete_invoice'), message: t('admin.confirm_delete'), type: 'danger' })) await deleteDoc(doc(db, 'payments', id)); };
@@ -910,44 +936,34 @@ const AdminFinance: React.FC<AdminFinanceProps> = ({ viewMode, selectedYear, jah
     // Einheit, und "Rueckgaengig" entfernt ihn samt Buchung.
     //
     // Umkehrbar, darum ein Toast statt eines Dialogs, der "OK" verlangt.
-    const handleMarkPaid = async (payment: Payment) => {
+    // Das Fenster dazu ist ZahlungBuchenDialog -- dasselbe wie beim Vorstand.
+    // Bisher buchte dieser Knopf immer den vollen offenen Rest, ohne Frage:
+    // wer 50 von 120 Franken erhielt, konnte das hier nicht erfassen.
+    const [buchung, setBuchung] = useState<Payment | null>(null);
+    const handleMarkPaid = (payment: Payment) => {
         const offen = Number(payment.amount || 0) - Number((payment as any).bezahlt || 0);
         if (offen <= 0) return;
-        let eingang: string;
-        try {
-            eingang = await zahlungEingangErfassen(payment.id, offen, payment.method);
-        } catch (e: any) {
-            showAlert({ type: 'error', message: e?.message || t('admin.save_failed', { reason: '?' }) });
-            return;
-        }
-        const name = anschriftVon(payment).name || payment.invoiceNumber || '';
-        showToast({
-            message: t('erfolg.bezahlt', { name, betrag: `${payment.currency || 'CHF'} ${offen.toFixed(2)}` }),
-            undoLabel: t('erfolg.rueckgaengig'),
-            undo: async () => {
-                try {
-                    await zahlungEingangEntfernen(eingang);
-                    showToast({ message: t('erfolg.bezahlt_zurueck', { name }) });
-                } catch (e: any) {
-                    showAlert({ type: 'error', message: e?.message || '?' });
-                }
-            },
-        });
+        setBuchung(payment);
+    };
 
+    const nachBuchung = (paymentId: string, gedeckt: boolean) => {
+        // Nach einer Teilzahlung ist die Rechnung noch offen -- dann gibt
+        // es nichts zu feiern.
+        if (!gedeckt) return;
         // Der seltene Erfolg: die letzte offene Rechnung des Jahres. Nur
         // dann ein Fest, und nur einmal je Jahr -- sonst wird es Laerm.
-        const nochOffen = yearPayments.filter(x => x.id !== payment.id
+        const nochOffen = statJahr.filter(x => x.id !== paymentId
             && x.status !== 'PAID' && x.status !== 'CANCELLED').length;
-        if (nochOffen === 0 && yearPayments.length >= 5) {
+        if (nochOffen === 0 && statJahr.length >= 5) {
             const merker = `alle-bezahlt-${invoiceAssociation}-${selectedYear}`;
             let schonGefeiert = false;
             try { schonGefeiert = !!localStorage.getItem(merker); localStorage.setItem(merker, '1'); } catch { /* ohne Speicher: feiern */ }
             if (!schonGefeiert) {
-                const summe = yearPayments.filter(x => x.status !== 'CANCELLED')
+                const summe = statJahr.filter(x => x.status !== 'CANCELLED')
                     .reduce((n, x) => n + Number(x.amount || 0), 0);
                 showAlert({ type: 'success',
                     title: t('erfolg.alle_bezahlt_titel', { jahr: selectedYear }),
-                    message: t('erfolg.alle_bezahlt_text', { anzahl: yearPayments.length, summe: summe.toFixed(2) }) });
+                    message: t('erfolg.alle_bezahlt_text', { anzahl: statJahr.length, summe: summe.toFixed(2) }) });
             }
         }
     };
@@ -1201,6 +1217,12 @@ const AdminFinance: React.FC<AdminFinanceProps> = ({ viewMode, selectedYear, jah
 
     return (
         <div className="bg-white rounded-[2.5rem] border border-stone-100 shadow-sm overflow-hidden min-h-[600px] flex flex-col">
+            {buchung && (
+                <ZahlungBuchenDialog zahlung={buchung}
+                    name={anschriftVon(buchung).name || buchung.invoiceNumber || ''}
+                    onGebucht={nachBuchung}
+                    onClose={() => setBuchung(null)} />
+            )}
             {wechselJahr && (
                 <JahresWechsel jahr={wechselJahr} users={users} payments={payments}
                     onRechnungen={(j) => { setWechselJahr(null); setAssistentJahr(j); setAssistent(true); }}
@@ -1238,9 +1260,9 @@ const AdminFinance: React.FC<AdminFinanceProps> = ({ viewMode, selectedYear, jah
                 {activeTab === 'OVERVIEW' && (
                     <div className="space-y-8">
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                            <div className="bg-white p-6 rounded-3xl border border-stone-100 shadow-sm"><p className="text-xs font-bold text-stone-400 uppercase tracking-widest mb-2">{t('admin.finance.collected')} {selectedYear}</p><p className="text-4xl font-display font-bold text-emerald-600">{yearPayments.filter(p => p.status === 'PAID').reduce((acc, p) => acc + p.amount, 0).toFixed(0)} <span className="text-lg text-stone-400">CHF</span></p></div>
-                            <div className="bg-white p-6 rounded-3xl border border-stone-100 shadow-sm"><p className="text-xs font-bold text-stone-400 uppercase tracking-widest mb-2">{t('admin.finance.open')} {selectedYear}</p><p className="text-4xl font-display font-bold text-amber-500">{yearPayments.filter(p => p.status === 'PENDING').reduce((acc, p) => acc + p.amount, 0).toFixed(0)} <span className="text-lg text-stone-400">CHF</span></p></div>
-                            <div className="bg-white p-6 rounded-3xl border border-stone-100 shadow-sm"><p className="text-xs font-bold text-stone-400 uppercase tracking-widest mb-2">{t('admin.finance.overdue')}</p><p className="text-4xl font-display font-bold text-rose-500">{overduePayments.reduce((acc, p) => acc + p.amount, 0).toFixed(0)} <span className="text-lg text-stone-400">CHF</span></p></div>
+                            <div className="bg-white p-6 rounded-3xl border border-stone-100 shadow-sm"><p className="text-xs font-bold text-stone-400 uppercase tracking-widest mb-2">{t('admin.finance.collected')} {selectedYear}</p><p className="text-4xl font-display font-bold text-emerald-600">{statJahr.filter(p => p.status === 'PAID').reduce((acc, p) => acc + p.amount, 0).toFixed(0)} <span className="text-lg text-stone-400">CHF</span></p></div>
+                            <div className="bg-white p-6 rounded-3xl border border-stone-100 shadow-sm"><p className="text-xs font-bold text-stone-400 uppercase tracking-widest mb-2">{t('admin.finance.open')} {selectedYear}</p><p className="text-4xl font-display font-bold text-amber-500">{statJahr.filter(p => p.status === 'PENDING').reduce((acc, p) => acc + Math.max(0, p.amount - Number((p as any).bezahlt || 0)), 0).toFixed(0)} <span className="text-lg text-stone-400">CHF</span></p></div>
+                            <div className="bg-white p-6 rounded-3xl border border-stone-100 shadow-sm"><p className="text-xs font-bold text-stone-400 uppercase tracking-widest mb-2">{t('admin.finance.overdue')}</p><p className="text-4xl font-display font-bold text-rose-500">{overduePayments.reduce((acc, p) => acc + Math.max(0, p.amount - Number((p as any).bezahlt || 0)), 0).toFixed(0)} <span className="text-lg text-stone-400">CHF</span></p></div>
                         </div>
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                             <div className="bg-white p-8 rounded-3xl border border-stone-100 shadow-sm"><h3 className="text-xl font-bold mb-6">{t('admin.finance.recent_activity')}</h3><div className="space-y-4">{payments.slice(0, 5).map(p => { const u = users.find(u => u.id === p.userId); return (<div key={p.id} className="flex justify-between items-center text-sm border-b border-stone-50 pb-2"><div><p className="font-bold">{u?.displayName || 'External'}</p><p className="text-xs text-stone-400">{new Date(p.timestamp?.toDate()).toLocaleDateString()}</p></div><div className="text-right"><p className="font-mono font-bold tabular-nums">{p.amount.toFixed(2)} {p.currency}</p><span className={`text-[10px] font-bold ${p.status === 'PAID' ? 'text-green-600' : p.status === 'OVERDUE' ? 'text-red-600' : 'text-amber-600'}`}>{p.status}</span></div></div>)})}</div></div>

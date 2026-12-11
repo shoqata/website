@@ -147,3 +147,20 @@ export const isOverdue = (p: any, stichtag: Date = new Date()): boolean => {
   const faellig = p.dueDate?.toDate ? p.dueDate.toDate() : new Date(p.dueDate);
   return !isNaN(faellig.getTime()) && faellig < stichtag;
 };
+
+// Zaehlt eine Rechnung in "wer hat bezahlt, wer nicht"?
+//
+// Nicht, wenn das Mitglied inaktiv gesetzt ist. Die Nachbarschaftsquoten
+// liessen Inaktive schon aus dem Nenner, die Rechnungszahlen daneben aber
+// nicht: die offene Rechnung eines Ausgetretenen stand weiter unter
+// "offen" und "ueberfaellig" und im Mahnwesen -- fuer jemanden, der nie
+// mehr zahlen wird.
+//
+// Die Buchhaltung bleibt davon unberuehrt. Im Journal steht jeder Franken,
+// der kam, und jede Forderung, bis jemand sie ausbucht. Hier geht es nur um
+// die Auswertung der Mitgliedschaft.
+export const inaktiveMitglieder = (users: { id?: string; membershipStatus?: string }[]): Set<string> =>
+  new Set(users.filter(u => u.membershipStatus === 'INACTIVE' && u.id).map(u => u.id as string));
+
+export const zaehltInStatistik = (p: { userId?: string | null }, inaktiv: Set<string>): boolean =>
+  !(p.userId && inaktiv.has(p.userId));

@@ -3,7 +3,7 @@ import { BarChart3, Loader2, Printer } from 'lucide-react';
 import { supabase } from '../services/supabase-bridge';
 import { useTranslation } from '../context/LanguageContext';
 import { useTenant } from '../context/TenantContext';
-import { billingYearOf } from '../lib/memberQuality';
+import { billingYearOf, inaktiveMitglieder, zaehltInStatistik } from '../lib/memberQuality';
 import { datumLesen } from '../lib/datumLesen';
 
 // Zahlen fuer den Jahresbericht der Generalversammlung, als druckbare Seite
@@ -32,7 +32,11 @@ const Jahresbericht: React.FC = () => {
       const aktiv = leute.filter(x => x.membershipStatus !== 'INACTIVE');
       const neu = aktiv.filter(x => datumLesen(x.joinedAt)?.getFullYear() === jahr).length;
       const vorher = aktiv.filter(x => (datumLesen(x.joinedAt)?.getFullYear() ?? 9999) < jahr).length;
-      const rechn = ((p ?? []) as any[]).filter(x => billingYearOf(x) === jahr && x.status !== 'CANCELLED');
+      // Rechnungen inaktiver Mitglieder bleiben draussen -- siehe
+      // zaehltInStatistik. Sonst zaehlte ein Ausgetretener als "offen".
+      const inaktiv = inaktiveMitglieder(leute);
+      const rechn = ((p ?? []) as any[]).filter(x => billingYearOf(x) === jahr && x.status !== 'CANCELLED'
+        && zaehltInStatistik(x, inaktiv));
       const gestellt = rechn.reduce((a, x) => a + Number(x.amount || 0), 0);
       const bezahlt = rechn.filter(x => x.status === 'PAID').reduce((a, x) => a + Number(x.amount || 0), 0);
       const zahlerIds = new Set(rechn.filter(x => x.status === 'PAID').map(x => x.userId));

@@ -97,7 +97,9 @@ const VorstandWizard: React.FC<Props> = ({ mitglieder, nachbarschaften, onClose,
   const treffer = useMemo(() => {
     const s = suche.toLowerCase().trim();
     if (!s) return [];
+    // Inaktive bekommen keine Rechnung mehr -- also auch nicht zur Wahl.
     return mitglieder
+      .filter(x => x.membershipStatus !== 'INACTIVE')
       .filter(x => (x.displayName || '').toLowerCase().includes(s)
                 || (x.email || '').toLowerCase().includes(s))
       .slice(0, 8);
@@ -173,6 +175,7 @@ const VorstandWizard: React.FC<Props> = ({ mitglieder, nachbarschaften, onClose,
     neighborhood: 'Bitte eine Nachbarschaft wählen — ohne sie erscheint das Mitglied in keiner Betreuungsliste.',
     email: 'Die E-Mail-Adresse sieht nicht nach einer Adresse aus. Sie darf auch leer bleiben.',
     member: 'Bitte ein Mitglied wählen.',
+    inactive: 'Dieses Mitglied ist inaktiv gesetzt und bekommt keine Rechnung mehr. Wer wieder zahlen soll, muss zuerst wieder aktiviert werden.',
     amount: 'Bitte einen Betrag über null eintragen.',
     description: 'Die Bezeichnung steht auf der Rechnung und im Journal — ohne sie weiss niemand, wofür gezahlt wurde.',
     due: 'Bitte ein Fälligkeitsdatum wählen.',

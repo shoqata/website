@@ -233,6 +233,10 @@ export type NeueRechnung = {
 
 export function rechnungPruefen(e: NeueRechnung): string | null {
   if (!e.mitglied?.id) return 'member';
+  // Ein inaktives Mitglied bekommt keine Rechnung mehr. Die Datenbank
+  // weist sie ohnehin ab (rechnung_nicht_an_inaktive); hier steht es, damit
+  // die Meldung sagt, was los ist, statt einer Fehlernummer.
+  if ((e.mitglied as any).membershipStatus === 'INACTIVE') return 'inactive';
   if (!Number.isFinite(e.amount) || e.amount <= 0) return 'amount';
   if (!e.description?.trim()) return 'description';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(e.dueDate ?? '')) return 'due';

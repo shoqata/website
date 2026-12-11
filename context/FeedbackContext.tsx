@@ -237,7 +237,7 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                  {getIcon(confirmState.options.type || 'neutral')}
                  <div className="flex-1 text-left">
                     <h3 className="text-xl font-bold text-stone-900 mb-2">{confirmState.options.title || 'Confirm'}</h3>
-                    <p className="text-stone-500 text-sm leading-relaxed mb-6">{confirmState.options.message}</p>
+                    <p className="text-stone-500 text-sm leading-relaxed mb-6 whitespace-pre-line">{confirmState.options.message}</p>
                  </div>
               </div>
               <div className="flex gap-3 justify-end">
